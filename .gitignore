@@ -1,0 +1,18 @@
+node_modules
+dist
+build
+*.local
+
+# Muhit fayllari — sirlar hech qachon commit qilinmaydi
+.env
+.env.*
+!.env.example
+
+# Yaratilgan artefaktlar
+uploads/
+*.log
+npm-debug.log*
+
+# Tizim
+.DS_Store
+Thumbs.db

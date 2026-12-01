@@ -1,0 +1,156 @@
+// Local MVP uses SQLite so the app runs without a Neon URL.
+// Production target (see PROJECT_PLAN.md) is Neon PostgreSQL — switch the
+// provider and DATABASE_URL when that database is ready.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  passwordHash String
+  phone        String?
+  role         String
+  failCount    Int       @default(0)
+  failDay      String?
+  blockedUntil DateTime?
+  orders       Order[]
+  shifts       Shift[]
+  locks        MatchSeat[] @relation("SeatLock")
+}
+
+model Club {
+  id        String @id
+  name      String
+  shortName String
+  city      String
+  color     String
+}
+
+model Stadium {
+  id       String   @id
+  name     String
+  city     String
+  country  String   @default("UZ")
+  template String
+  sectors  Sector[]
+  matches  Match[]
+}
+
+model Sector {
+  id          String        @id @default(cuid())
+  stadiumId   String
+  stadium     Stadium       @relation(fields: [stadiumId], references: [id], onDelete: Cascade)
+  code        String
+  name        String
+  side        String
+  kind        String
+  rows        Int
+  seatsPerRow Int
+  seats       Seat[]
+  prices      SectorPrice[]
+}
+
+model Seat {
+  id       String      @id @default(cuid())
+  sectorId String
+  sector   Sector      @relation(fields: [sectorId], references: [id], onDelete: Cascade)
+  rowLabel String
+  number   Int
+  matchSeats MatchSeat[]
+
+  @@unique([sectorId, rowLabel, number])
+}
+
+model Match {
+  id          String        @id @default(cuid())
+  stadiumId   String
+  stadium     Stadium       @relation(fields: [stadiumId], references: [id], onDelete: Cascade)
+  homeTeam    String
+  awayTeam    String
+  homeShort   String
+  awayShort   String
+  homeColor   String
+  awayColor   String
+  competition String
+  kickoff     DateTime
+  prices      SectorPrice[]
+  seats       MatchSeat[]
+  orders      Order[]
+}
+
+model SectorPrice {
+  id       String @id @default(cuid())
+  matchId  String
+  match    Match  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  sectorId String
+  sector   Sector @relation(fields: [sectorId], references: [id], onDelete: Cascade)
+  price    Int
+
+  @@unique([matchId, sectorId])
+}
+
+model Order {
+  id            String      @id @default(cuid())
+  userId        String
+  user          User        @relation(fields: [userId], references: [id])
+  matchId       String
+  match         Match       @relation(fields: [matchId], references: [id])
+  channel       String
+  status        String
+  paymentMethod String?
+  total         Int
+  expiresAt     DateTime?
+  extendUsed    Boolean     @default(false)
+  shiftId       String?
+  shift         Shift?      @relation(fields: [shiftId], references: [id])
+  createdAt     DateTime    @default(now())
+  seats         MatchSeat[]
+  tickets       Ticket[]
+}
+
+model MatchSeat {
+  id            String    @id @default(cuid())
+  matchId       String
+  match         Match     @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  seatId        String
+  seat          Seat      @relation(fields: [seatId], references: [id], onDelete: Cascade)
+  status        String    @default("AVAILABLE")
+  lockedById    String?
+  lockedBy      User?     @relation("SeatLock", fields: [lockedById], references: [id])
+  lockExpiresAt DateTime?
+  orderId       String?
+  order         Order?    @relation(fields: [orderId], references: [id])
+  ticket        Ticket?
+
+  @@unique([matchId, seatId])
+}
+
+model Ticket {
+  id          String    @id @default(cuid())
+  orderId     String
+  order       Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  matchSeatId String    @unique
+  matchSeat   MatchSeat @relation(fields: [matchSeatId], references: [id])
+  code        String    @unique
+  status      String    @default("VALID")
+  usedAt      DateTime?
+}
+
+model Shift {
+  id        String    @id @default(cuid())
+  cashierId String
+  cashier   User      @relation(fields: [cashierId], references: [id])
+  openedAt  DateTime  @default(now())
+  closedAt  DateTime?
+  cashTotal Int       @default(0)
+  cardTotal Int       @default(0)
+  orders    Order[]
+}
