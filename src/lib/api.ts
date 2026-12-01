@@ -1,121 +1,137 @@
-// ─── Footicket API mijozi ───────────────────────────────────────────────────
-// Barcha tarmoq so'rovlari shu yerdan o'tadi: token boshqaruvi, xatolar va
-// step-up (parolni qayta tasdiqlash) holati bir joyda hal qilinadi.
+// Footicket API yordamchisi: token saqlash, so'rov yuborish, step-up auth.
 
-const TOKEN_KEY = 'footicket.token';
-const STEPUP_KEY = 'footicket.stepup';
+const TOKEN_KEY = 'footicket_token';
 
-export interface ApiErrorPayload {
-  error?: string;
-  stepup_required?: boolean;
-  retryAfterSec?: number;
-  [key: string]: unknown;
+export function getStoredToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setStoredToken(token: string) {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+export function removeStoredToken() {
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+// ─── Step-up auth (xavfli admin amallari uchun parol qayta-tasdiqi) ───
+let stepUpToken: string | null = null;
+let stepUpExpiresAt = 0;
+
+export function clearStepUpToken() {
+  stepUpToken = null;
+  stepUpExpiresAt = 0;
+}
+
+export async function fetchStepUpToken(password: string): Promise<string> {
+  const res = await fetch('/api/auth/stepup', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${getStoredToken() || ''}`,
+    },
+    body: JSON.stringify({ password }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.token) {
+    throw new Error(data.error || 'Tasdiqlash amalga oshmadi');
+  }
+  return data.token as string;
+}
+
+export async function ensureStepUpToken(): Promise<string> {
+  if (stepUpToken && Date.now() < stepUpExpiresAt) return stepUpToken;
+  // Oddiy (modal bo'lmagan) foydalanish uchun parolni prompt orqali so'raymiz.
+  // Real loyihada bu modal orqali bajariladi.
+  const password = window.prompt('Parolni tasdiqlang:');
+  if (!password) throw new Error('Tasdiqlash bekor qilindi');
+  const token = await fetchStepUpToken(password);
+  stepUpToken = token;
+  stepUpExpiresAt = Date.now() + 9 * 60 * 1000;
+  return stepUpToken;
 }
 
 export class ApiError extends Error {
   status: number;
-  data: ApiErrorPayload;
+  attemptsLeft?: number;
+  maxAttempts?: number;
+  retryAfterSec?: number;
+  rateLimited?: boolean;
 
-  constructor(message: string, status: number, data: ApiErrorPayload = {}) {
+  constructor(message: string, status: number, data: Record<string, any> = {}, headers?: Headers) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
-    this.data = data;
-  }
-
-  /** Server xavfli amal uchun parolni qayta so'rayaptimi? */
-  get stepUpRequired(): boolean {
-    return this.data?.stepup_required === true;
-  }
-
-  get retryAfterSec(): number | undefined {
-    const v = this.data?.retryAfterSec;
-    return typeof v === 'number' ? v : undefined;
-  }
-}
-
-export function getToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function setToken(token: string | null): void {
-  try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
-  } catch {
-    /* localStorage mavjud bo'lmasa — jim o'tamiz */
-  }
-}
-
-export function getStepUpToken(): string | null {
-  try {
-    return localStorage.getItem(STEPUP_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function setStepUpToken(token: string | null): void {
-  try {
-    if (token) localStorage.setItem(STEPUP_KEY, token);
-    else localStorage.removeItem(STEPUP_KEY);
-  } catch {
-    /* jim */
-  }
-}
-
-interface ApiOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-  body?: unknown;
-  /** Bearer token qo'shilsinmi. */
-  auth?: boolean;
-  /** `x-stepup` header'i qo'shilsinmi (auth ham kerak). */
-  stepUp?: boolean;
-  signal?: AbortSignal;
-}
-
-export async function apiRequest<T = unknown>(path: string, opts: ApiOptions = {}): Promise<T> {
-  const { method = 'GET', body, auth = false, stepUp = false, signal } = opts;
-
-  const headers: Record<string, string> = {};
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
-
-  if (auth || stepUp) {
-    const token = getToken();
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-  }
-  if (stepUp) {
-    const s = getStepUpToken();
-    if (s) headers['x-stepup'] = s;
-  }
-
-  let res: Response;
-  try {
-    res = await fetch(path, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      credentials: 'same-origin',
-      signal,
-    });
-  } catch (err) {
-    if ((err as Error)?.name === 'AbortError') throw err;
-    throw new ApiError("Tarmoqqa ulanib bo'lmadi. Internetni tekshiring.", 0, {});
-  }
-
-  const isJson = (res.headers.get('content-type') || '').includes('application/json');
-  const data = (isJson ? await res.json().catch(() => ({})) : {}) as ApiErrorPayload;
-
-  if (!res.ok) {
-    if (res.status === 401 && data?.stepup_required) {
-      // Muddati o'tgan step-up tokenini tozalaymiz.
-      setStepUpToken(null);
+    if (typeof data.attempts_left === 'number') this.attemptsLeft = data.attempts_left;
+    if (typeof data.max_attempts === 'number') this.maxAttempts = data.max_attempts;
+    if (typeof data.retryAfterSec === 'number') this.retryAfterSec = data.retryAfterSec;
+    this.rateLimited = data.rate_limited === true || status === 429;
+    if (this.retryAfterSec === undefined) {
+      const ra = Number(headers?.get('Retry-After') || 0);
+      if (ra > 0) this.retryAfterSec = ra;
     }
-    throw new ApiError(data?.error || `Xatolik (${res.status})`, res.status, data);
+  }
+}
+
+function apiErrorMessage(data: Record<string, any>, fallback: string): string {
+  const base = typeof data.error === 'string' && data.error ? data.error : fallback;
+  const parts: string[] = [];
+  if (typeof data.attempts_left === 'number' && !base.includes('urinish qoldi')) {
+    parts.push(data.attempts_left > 0 ? `yana ${data.attempts_left} urinish qoldi` : 'urinishlar tugadi');
+  }
+  if (typeof data.retryAfterSec === 'number' && !base.includes('kuting')) {
+    const s = data.retryAfterSec;
+    parts.push(s >= 60 ? `~${Math.ceil(s / 60)} daqiqadan so'ng qayta urinib ko'ring` : `${s} soniyadan so'ng qayta urinib ko'ring`);
+  }
+  return parts.length ? `${base} (${parts.join(', ')})` : base;
+}
+
+export async function apiRequest<T = any>(
+  endpoint: string,
+  options: RequestInit & { timeoutMs?: number; requiresStepUp?: boolean } = {}
+): Promise<T> {
+  const { timeoutMs, requiresStepUp, ...init } = options;
+  const token = getStoredToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(init.headers as Record<string, string>),
+  };
+
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  if (requiresStepUp) headers['x-stepup'] = await ensureStepUpToken();
+
+  let signal: AbortSignal | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  if (timeoutMs && timeoutMs > 0) {
+    const controller = new AbortController();
+    timer = setTimeout(() => controller.abort(), timeoutMs);
+    signal = controller.signal;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(endpoint, { cache: 'no-store', ...init, headers, signal });
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error("Server javob bermadi. Ulanish vaqtinchalik uzildi — qaytadan urinib ko'ring.");
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    if (response.status === 401 && (data as any)?.stepup_required) {
+      clearStepUpToken();
+    }
+    throw new ApiError(
+      apiErrorMessage(data as Record<string, any>, `So'rov bajarilmadi: status ${response.status}`),
+      response.status,
+      data as Record<string, any>,
+      response.headers
+    );
   }
 
   return data as T;

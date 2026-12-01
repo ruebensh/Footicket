@@ -23,5 +23,37 @@
     },
     "allowImportingTsExtensions": true,
     "noEmit": true
-  }
+  },
+  "include": [
+    "src/main.tsx",
+    "src/App.tsx",
+    "src/components/**/*.tsx",
+    "src/components/**/*.ts",
+    "src/context/**/*.tsx",
+    "src/context/**/*.ts",
+    "src/lib/**/*.ts",
+    "src/pages/**/*.tsx",
+    "src/types/**/*.ts",
+    "src/index.css",
+    "server/**/*.ts",
+    "server.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "build",
+    "src/app",
+    "prisma",
+    "next.config.ts",
+    "postcss.config.mjs",
+    "src/lib/auth.ts",
+    "src/lib/booking.ts",
+    "src/lib/db.ts",
+    "src/lib/format.ts",
+    "src/components/CashierDesk.tsx",
+    "src/components/CheckoutClient.tsx",
+    "src/components/Countdown.tsx",
+    "src/components/GateScanner.tsx",
+    "src/components/SeatPicker.tsx"
+  ]
 }

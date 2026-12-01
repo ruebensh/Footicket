@@ -201,6 +201,7 @@ async function startServer() {
       const vite = await createViteServer({
         server: { middlewareMode: true, host: '0.0.0.0', port: PORT },
         appType: 'spa',
+        configFile: 'vite.config.js',
       });
       app.use(vite.middlewares);
     } else {

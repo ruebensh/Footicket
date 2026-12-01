@@ -6,8 +6,8 @@
   "description": "Footicket — futbol chiptalarini sotish platformasi (kassa, nazorat, onlayn xarid)",
   "scripts": {
     "dev": "LOCAL_DEV=1 tsx watch server.ts",
-    "build": "vite build",
-    "preview": "vite preview",
+    "build": "vite build --config vite.config.js",
+    "preview": "vite preview --config vite.config.js",
     "start": "tsx server.ts",
     "start:local": "DISABLE_STRICT_HEADERS=1 tsx server.ts",
     "db:seed": "tsx server/db/seed.ts",
